@@ -1,5 +1,5 @@
 // Wire formats.
-//  Snapshot (host -> guests, unreliable, ~44 bytes per top): everything a guest needs to draw the
+//  Snapshot (host -> guests, unreliable, ~47 bytes per top): everything a guest needs to draw the
 //  tops at one instant of host sim time, plus the clash lock and the cosmetic events since the last one.
 //  Events: sim events with Top references swapped for roster slots, sent reliably unless cosmetic.
 import { MOVESETS } from '../moves.js';
@@ -18,9 +18,10 @@ const dec = new TextDecoder();
 const i16 = (v, k) => Math.max(-32767, Math.min(32767, Math.round(v * k)));
 
 // tops: array indexed by slot (game.tops). lock: sim.clashLock or null. cosmetic: packed events
-export function encodeSnapshot(round, simTime, tops, lock, cosmetic) {
+// ackOf(top) -> [input seq the host last applied for that top's driver, steps it has run it for]
+export function encodeSnapshot(round, simTime, tops, lock, cosmetic, ackOf = () => [0, 0]) {
   const ev = cosmetic.length ? enc.encode(JSON.stringify(cosmetic)) : null;
-  const size = 1 + 1 + 8 + 1 + 1 + (lock ? 2 + 24 : 0) + tops.length * 44 + 2 + (ev ? ev.length : 0);
+  const size = 1 + 1 + 8 + 1 + 1 + (lock ? 2 + 24 : 0) + tops.length * 47 + 2 + (ev ? ev.length : 0);
   const buf = new ArrayBuffer(size);
   const d = new DataView(buf);
   let o = 0;
@@ -39,7 +40,7 @@ export function encodeSnapshot(round, simTime, tops, lock, cosmetic) {
     const b = t.body;
     d.setUint8(o++, i);
     d.setUint8(o++, Math.max(0, STATES.indexOf(t.state)));
-    d.setUint8(o++, b ? 1 : 0);
+    d.setUint8(o++, (b ? 1 : 0) | (simTime < (t.stunUntil ?? -1) ? 2 : 0));
     if (b) {
       const p = b.translation(), q = b.rotation(), v = b.linvel(), w = b.angvel();
       d.setFloat32(o, p.x, true), d.setFloat32(o + 4, p.y, true), d.setFloat32(o + 8, p.z, true), (o += 12);
@@ -56,6 +57,9 @@ export function encodeSnapshot(round, simTime, tops, lock, cosmetic) {
     d.setInt8(o++, m?.dir ? Math.round(Math.max(-1, Math.min(1, m.dir.z)) * 127) : 0);
     const tg = m?.target ? slot(m.target) : -1;
     d.setUint8(o++, tg < 0 ? NONE : tg);
+    const [seq, steps] = ackOf(t);
+    d.setUint16(o, seq & 0xffff, true), (o += 2);
+    d.setUint8(o++, Math.min(255, steps));
   });
   d.setUint16(o, ev ? ev.length : 0, true), (o += 2);
   if (ev) new Uint8Array(buf, o, ev.length).set(ev);
@@ -79,7 +83,10 @@ export function decodeSnapshot(buf) {
   }
   const tops = [];
   for (let k = 0; k < n; k++) {
-    const s = { slot: d.getUint8(o++), state: STATES[d.getUint8(o++)] || 'idle', body: !!d.getUint8(o++) };
+    const s = { slot: d.getUint8(o++), state: STATES[d.getUint8(o++)] || 'idle' };
+    const fl = d.getUint8(o++);
+    s.body = !!(fl & 1);
+    s.stunned = !!(fl & 2);
     s.p = { x: d.getFloat32(o, true), y: d.getFloat32(o + 4, true), z: d.getFloat32(o + 8, true) };
     o += 12;
     const q = [];
@@ -99,6 +106,9 @@ export function decodeSnapshot(buf) {
     const dx = d.getInt8(o++) / 127, dz = d.getInt8(o++) / 127;
     const tg = d.getUint8(o++);
     s.move = mid ? { id: MOVE_IDS[mid], phase: PHASES[ph] || '', dir: { x: dx, z: dz }, target: tg === NONE ? -1 : tg } : null;
+    s.ack = d.getUint16(o, true);
+    s.ackSteps = d.getUint8(o + 2);
+    o += 3;
     tops.push(s);
   }
   const evLen = d.getUint16(o, true);

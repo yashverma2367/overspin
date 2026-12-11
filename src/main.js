@@ -19,6 +19,7 @@ import { net, initOnline, openOnline, onPickChanged, backToLobby, quitOnline, gu
 import { encodeSnapshot, packEvent, unpackEvent, COSMETIC } from './net/codec.js';
 import { SnapBuffer, hermite, slerp, lerpV, Smoother } from './net/buffer.js';
 import { SnapClock } from './net/session.js';
+import { Predictor } from './net/predict.js';
 
 await R.init();
 
@@ -585,10 +586,11 @@ const game = {
   evQ: [], // guest: events waiting for their moment
   smooth: new Map(), // guest: top -> Smoother
   moveSeq: 0,
-  movePresses: [],
-  dashCount: 0,
-  dashWas: false,
-  inAcc: 0,
+  tick: 0, // guest: our input tick (one per physics step); the host acks the last one it ran
+  tickAcc: 0,
+  sentTicks: [], // guest: recent [tick, input] (each packet repeats the last few)
+  presses: [], // guest: recent [id, tick, slot] C / V presses
+  pred: null, // guest: Predictor for our own top
 };
 
 const BOT_NAMES = ['VOLTA', 'KRAKEN', 'NOVA', 'GRIMM', 'ZEPHYR', 'ONYX'];
@@ -1854,32 +1856,82 @@ function netHostSend(dt) {
   if (game.snapAcc < iv * 0.9) return;
   game.snapAcc = Math.min(iv, game.snapAcc - iv);
   if (game.snapAcc < 0) game.snapAcc = 0;
-  net.host.broadcastFast(encodeSnapshot(game.round, sim.time, game.tops, sim.clashLock, game.netCosmetic));
+  const ackOf = (t) => {
+    const pid = game.remote.get(t);
+    const seen = pid != null ? game.remoteSeen.get(pid) : null;
+    return seen ? [seen.ack | 0, 1] : [0, 0];
+  };
+  net.host.broadcastFast(encodeSnapshot(game.round, sim.time, game.tops, sim.clashLock, game.netCosmetic, ackOf));
   game.netCosmetic = [];
 }
-// a guest's controls for one sim step: held stick + dash, presses (dash taps, C / V) used once each
-function remoteStepInput(pid) {
-  const m = game.remoteIn.get(pid);
-  if (!m) return null;
-  let seen = game.remoteSeen.get(pid);
-  if (!seen) game.remoteSeen.set(pid, (seen = { dc: m.dc || 0, mv: 0 }));
-  let dash = !!m.d;
-  if ((m.dc || 0) > seen.dc) {
-    seen.dc = m.dc;
-    dash = true;
-  }
-  let move = null;
-  for (const [seq, slot] of m.mv || []) {
-    if (seq > seen.mv && (slot === 'special' || slot === 'ult')) {
-      seen.mv = seq;
-      move = slot;
-      break;
+// 16-bit tick numbers: is a newer than b?
+const newer = (a, b) => {
+  const d = (a - b) & 0xffff;
+  return d > 0 && d < 32768;
+};
+// A guest's inputs arrive as numbered ticks (one per physics step on their side). The host runs exactly
+// one tick per step, in order, from a short buffer that soaks up network jitter, so its copy of their
+// top gets the same controls step for step as their prediction did. Starved (late packet): repeat the
+// last tick (the queue then runs one longer, so it sizes itself to the jitter). A long queue drains gently.
+function hostTakeInput(pid, msg) {
+  let S = game.remoteSeen.get(pid);
+  if (!S) game.remoteSeen.set(pid, (S = { q: new Map(), next: null, last: null, ack: 0, presses: new Map(), done: new Set(), mergeIn: 8 }));
+  const num = (v) => (Number.isFinite(v) ? Math.max(-1.5, Math.min(1.5, v)) : 0);
+  for (const r of Array.isArray(msg.r) ? msg.r : []) {
+    const [t0, n, x, z, d, ddx, ddz, tg] = r;
+    if (!Number.isInteger(t0) || !Number.isInteger(n) || n < 1 || n > 64) continue;
+    const inp = { x: num(x), z: num(z), dash: !!d, dashDir: ddx || ddz ? { x: num(ddx), z: num(ddz) } : null, tg: Number.isInteger(tg) ? tg : -1 };
+    for (let k = 0; k < n; k++) {
+      const t = (t0 + k) & 0xffff;
+      if (S.next != null && newer(S.next, t)) continue; // already run
+      if (!S.q.has(t)) S.q.set(t, inp);
     }
   }
-  const tg = Number.isInteger(m.tg) ? game.tops[m.tg] : null;
-  const num = (v) => (Number.isFinite(v) ? Math.max(-1.5, Math.min(1.5, v)) : 0);
-  const dd = m.dd && Number.isFinite(m.dd.x) && Number.isFinite(m.dd.z) ? { x: m.dd.x, z: m.dd.z } : null;
-  return { x: num(m.x), z: num(m.z), dash, dashDir: dd, move, target: tg?.state === 'spinning' ? tg : null };
+  for (const pr of Array.isArray(msg.p) ? msg.p : []) {
+    const [id, tick, slot] = pr;
+    if (Number.isInteger(id) && !S.done.has(id) && (slot === 'special' || slot === 'ult')) S.presses.set(id, { tick, slot });
+  }
+}
+function remoteStepInput(pid) {
+  const S = game.remoteSeen.get(pid);
+  if (!S || !S.q.size && !S.last) return null;
+  if (S.next == null) {
+    if (S.q.size < 3) return null; // a small head start soaks up the first jitter
+    let oldest = null;
+    for (const t of S.q.keys()) if (oldest == null || newer(oldest, t)) oldest = t;
+    S.next = oldest;
+  }
+  let newest = S.next;
+  for (const t of S.q.keys()) if (newer(t, newest)) newest = t;
+  // A queue that got long (our frame hitched and dropped steps) drains gently: now and then two of
+  // their ticks share one step. Each costs their prediction a ~1-step nudge, too small to see, where
+  // dropping a chunk of ticks would visibly pull their top back. Only a half-second pile-up skips.
+  const backlog = (newest - S.next) & 0xffff;
+  if (backlog > 90) S.next = (newest - 12) & 0xffff;
+  else if (backlog > 12 && --S.mergeIn <= 0 && S.q.has(S.next) && S.q.has((S.next + 1) & 0xffff)) {
+    S.mergeIn = 8;
+    S.ack = S.next;
+    S.next = (S.next + 1) & 0xffff;
+  }
+  let inp = S.q.get(S.next);
+  if (inp) {
+    S.last = inp;
+    S.ack = S.next;
+    S.next = (S.next + 1) & 0xffff;
+  } else inp = S.last;
+  for (const t of S.q.keys()) if (!newer(t, S.ack)) S.q.delete(t);
+  if (!inp) return null;
+  // C / V presses: on their tick (or as soon as we notice one we passed)
+  let move = null;
+  for (const [id, pr] of S.presses) {
+    if (pr.tick === S.ack || newer(S.ack, pr.tick)) {
+      S.presses.delete(id);
+      S.done.add(id);
+      if (!move) move = pr.slot;
+    }
+  }
+  const tg = inp.tg >= 0 ? game.tops[inp.tg] : null;
+  return { x: inp.x, z: inp.z, dash: inp.dash, dashDir: inp.dashDir, move, target: tg?.state === 'spinning' ? tg : null };
 }
 function hostLaunchGrace() {
   if (net.role !== 'host') return 0;
@@ -1933,6 +1985,9 @@ function guestRound(msg) {
   const beatAt = nowS + (msg.beatAt - msg.simNow) - (net.guest.rtt || 0.08) / 2;
   if (game.round === 0) audio.startMusic();
   startRound({ beatAt });
+  game.pred ||= new Predictor(R);
+  if (game.round === 1) game.pred.reviveAll();
+  game.pred.setRound(game.roster, game.tops.indexOf(game.player));
 }
 function guestMsg(msg) {
   if (msg.t === 'round') return guestRound(msg);
@@ -1954,28 +2009,37 @@ function guestSnap(snap) {
   if (!game.snaps.push(snap)) return;
   for (const e of snap.cosmetic) game.evQ.push(e);
 }
-// send our controls (~60 a second); presses repeat in every packet until they're old, so a lost
-// packet can't eat a dash or a C / V
-function sendGuestInput(dt) {
+// our controls this frame (C / V press included once)
+function guestInput() {
+  let press = null;
   if (game.pendingMove) {
-    game.movePresses.push([++game.moveSeq, game.pendingMove]);
-    if (game.movePresses.length > 4) game.movePresses.shift();
+    press = game.pendingMove;
     game.pendingMove = null;
   }
   const playing = game.state === 'fight' || game.state === 'roundEnd';
   const inp = playing && game.player?.body ? localInput() : { x: 0, z: 0, dash: false, dashDir: null, target: null };
-  if (inp.dash && !game.dashWas) game.dashCount++;
-  const pressed = inp.dash !== game.dashWas;
-  game.dashWas = inp.dash;
-  game.inAcc += dt;
-  if (game.inAcc < 1 / 62 && !pressed) return;
-  game.inAcc = 0;
-  net.guest.sendFast({ t: 'in', x: inp.x, z: inp.z, d: inp.dash, dc: game.dashCount, dd: inp.dashDir, tg: inp.target ? slotOf(inp.target) : -1, mv: game.movePresses, aim: game.lp?.aim ?? 0 });
+  return { x: inp.x, z: inp.z, dash: inp.dash, dashDir: inp.dashDir, target: inp.target ? slotOf(inp.target) : -1, move: playing ? press : null };
+}
+// one packet per frame: the ticks made since the last few frames (identical ticks folded into runs), so
+// a lost packet costs nothing, plus recent C / V presses
+function sendGuestTicks() {
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const runs = [];
+  for (const [t, i] of game.sentTicks) {
+    const row = [t, 1, r3(i.x), r3(i.z), i.dash ? 1 : 0, i.dashDir ? r3(i.dashDir.x) : 0, i.dashDir ? r3(i.dashDir.z) : 0, i.target];
+    const last = runs[runs.length - 1];
+    if (last && ((last[0] + last[1]) & 0xffff) === t && row.slice(2).every((v, k) => v === last[k + 2])) last[1]++;
+    else runs.push(row);
+  }
+  net.guest.sendFast({ t: 'in', r: runs, p: game.presses, aim: game.lp?.aim ?? 0 });
 }
 function guestFrame(dt) {
-  sendGuestInput(dt);
+  const inp = guestInput();
   const rt = game.clock.tick(dt);
-  if (rt == null) return; // no snapshot yet: the tops wait on their launchers
+  if (rt == null) {
+    guestTicks(dt, inp); // no snapshot yet: the tops wait on their launchers
+    return;
+  }
   sim.time = rt;
   // local-only physics: burst pieces and brick rubble (the tops themselves are placed below)
   game.acc += dt;
@@ -1989,6 +2053,91 @@ function guestFrame(dt) {
   sim.terrain.update(rt);
   guestApply(rt, dt);
   guestEvents(rt);
+  guestTicks(dt, inp);
+}
+const poseOf = (b) => {
+  const p = b.translation(), q = b.rotation(), v = b.linvel(), w = b.angvel();
+  return { p: { x: p.x, y: p.y, z: p.z }, q: { x: q.x, y: q.y, z: q.z, w: q.w }, v: { x: v.x, y: v.y, z: v.z }, w: { x: w.x, y: w.y, z: w.z } };
+};
+// our own top: predicted from our controls right now (see net/predict.js); everyone else stays as drawn
+const NOPRED = new URLSearchParams(location.search).has('nopred'); // testing: guests without prediction
+function guestTicks(dt, inp) {
+  // our input ticks: one per physics step, same pace as the host's steps
+  game.tickAcc += dt;
+  const ticks = [];
+  let n = 0;
+  while (game.tickAcc >= STEP && n < 12) {
+    game.tick = (game.tick + 1) & 0xffff;
+    const ti = { ...inp, move: n === 0 ? inp.move : null };
+    if (ti.move) {
+      game.presses.push([++game.moveSeq, game.tick, ti.move]);
+      if (game.presses.length > 4) game.presses.shift();
+    }
+    ticks.push([game.tick, ti]);
+    game.sentTicks.push([game.tick, ti]);
+    game.tickAcc -= STEP;
+    n++;
+  }
+  if (n === 12) game.tickAcc = 0;
+  while (game.sentTicks.length > 12) game.sentTicks.shift();
+  guestPredict(dt, ticks);
+  sendGuestTicks();
+}
+function guestPredict(dt, ticks) {
+  const P = game.pred, me = game.player;
+  if (!P || !me || NOPRED) return;
+  const newest = game.snaps.snaps[game.snaps.snaps.length - 1];
+  const slot = game.tops.indexOf(me);
+  const s = newest?.tops.find((x) => x.slot === slot);
+  const L = newest?.lock;
+  const lockedIn = L && (L.a === slot || L.b === slot); // a clash lock is the host's show: just watch it
+  const ok = (game.state === 'fight' || game.state === 'roundEnd') && me.body && me.state === 'spinning' && s && s.body && s.state === 'spinning' && !lockedIn;
+  if (!ok) {
+    if (P.on) {
+      P.stop();
+      // hand back to the drawn (past) position without a jump
+      const sm = game.smooth.get(me);
+      if (sm && me.body) {
+        const p = me.body.translation();
+        sm.shown = { x: p.x, y: p.y, z: p.z };
+        sm.wasExtra = true;
+      }
+    }
+    return;
+  }
+  if (!P.on) {
+    const p = me.body.translation();
+    P.start(s, { x: p.x, y: p.y, z: p.z }, s.meter);
+    P.lastSnap = newest.time;
+  } else if (newest.time > P.lastSnap) {
+    P.lastSnap = newest.time;
+    P.reconcile(s, s.meter);
+  }
+  // stand-ins for everyone else, where they're drawn right now
+  // (only tops near enough to touch us this frame: keeps the steps and replays cheap in big rooms)
+  const mp = P.me.body.translation();
+  const near = (t) => {
+    const q = t.body.translation();
+    return Math.hypot(q.x - mp.x, q.z - mp.z) < 10;
+  };
+  const puppets = game.tops.map((t, i) => (i === slot || !t.body || t.state !== 'spinning' || !near(t) ? null : poseOf(t.body)));
+  const still = newest.tops.find((x) => x.move?.id === 'stillAir' && x.slot !== slot)?.slot ?? -1;
+  let dashed = false;
+  for (const [tick, ti] of ticks) if (P.stepTick(ti, tick, puppets, still, s.stunned)) dashed = true;
+  P.decay(dt);
+  if (dashed) {
+    // your dash: right now, not when the host's echo arrives
+    fx.swoosh(me, 0.45, 1);
+    audio.dash(me.body.translation());
+  }
+  const b = P.me.body, p = P.shown();
+  me.body.setTranslation(p, true);
+  me.body.setRotation(b.rotation(), true);
+  me.body.setLinvel(b.linvel(), true);
+  me.body.setAngvel(b.angvel(), true);
+  me.railing = P.me.railing;
+  const m = P.me.move;
+  me.move = m ? { ...m, target: m.target ? game.tops[P.sim.tops.indexOf(m.target)] || null : null } : null;
 }
 function guestApply(rt, dt) {
   const smp = game.snaps.sample(rt);
@@ -2007,10 +2156,13 @@ function guestApply(rt, dt) {
     const kk = s1 ? k : 0;
     t.lock = s1 ? s0.lock + (s1.lock - s0.lock) * kk : s0.lock;
     t.meter = s0.meter;
-    t.railing = s0.railing;
-    t.move = s0.move ? { ...s0.move, target: s0.move.target >= 0 ? game.tops[s0.move.target] : null } : null;
+    if (!(t === game.player && game.pred?.on)) {
+      t.railing = s0.railing;
+      t.move = s0.move ? { ...s0.move, target: s0.move.target >= 0 ? game.tops[s0.move.target] : null } : null;
+    }
     // a burst only happens when its event plays (with the pieces); a spin finish just shows
     if (t.state !== 'burst' && s0.state !== 'burst') t.state = s0.state;
+    if (t === game.player && game.pred?.on) return; // predicted (guestPredict)
     if (!t.body || !s0.body) return;
     let p, q, v, w;
     if (s1 && s1.body) {
@@ -2042,6 +2194,8 @@ function guestEvents(rt) {
   const due = game.evQ.splice(0, i);
   for (const raw of due) {
     const e = unpackEvent(raw, game.tops);
+    if (e.type === 'dash' && e.top === game.player && game.pred?.on) continue; // played when we pressed it
+    if (e.type === 'wallbreak') game.pred?.smash(e.broken || [], e.normal || { x: 1, y: 0, z: 0 }, e.speed || 10);
     if (e.type === 'burst' && e.top?.body) e.top.burst({ style: e.style, dir: e.dir, push: e.push || 0, lift: e.lift || 0 });
     if (e.type === 'burst' && !e.top?.pieceBodies.size) continue; // already gone
     if (e.type === 'wallbreak') e.broken = sim.terrain.smashIds(e.broken || [], e.normal || { x: 1, y: 0, z: 0 }, e.speed || 10, rt);
@@ -2071,7 +2225,10 @@ initOnline({
     if (msg.t === 'launch') game.remoteLaunch.set(peer.id, msg);
     else if (msg.t === 'lockStrike' && top && [0, 1, 2].includes(msg.q)) submitLockStrike(top, msg.lap, msg.q);
   },
-  onInput: (peer, msg) => game.remoteIn.set(peer.id, msg),
+  onInput: (peer, msg) => {
+    game.remoteIn.set(peer.id, { aim: Number.isFinite(msg.aim) ? msg.aim : 0 }); // launcher aim
+    hostTakeInput(peer.id, msg);
+  },
   onPlayerLeft: hostPlayerLeft,
   onGuestMsg: guestMsg,
   onSnap: guestSnap,
