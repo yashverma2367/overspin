@@ -1,0 +1,13 @@
+node_modules
+dist
+.DS_Store
+tools/audio/.venv/
+sfx_src/refs/
+sfx_src/.freesound_key
+clips/
+# sound source material (the game ships the finished sounds in public/)
+sfx_src/raw/
+sfx_src/analysis/
+sfx_src/masters/
+sfx_src/split/
+__pycache__/

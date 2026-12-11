@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>OVERSPIN sound test</title>
+<style>body{background:#0b0e14;color:#dfe7f5;font:14px system-ui;padding:24px}button{margin:4px;padding:10px 14px;background:#1b2333;color:#fff;border:1px solid #33415c;border-radius:6px;cursor:pointer}button:hover{background:#2a3650}h3{margin:18px 0 6px;color:#7fe9ff}input{width:260px;vertical-align:middle}</style></head>
+<body>
+<h2>OVERSPIN — sound test</h2>
+<p>Dev page: audition each synthesized sound. Click anything first to enable audio.</p>
+<h3>Hits</h3>
+<button data-s="clash8">clash weak</button><button data-s="clash25">clash medium</button><button data-s="clash60">clash BIG</button><button data-s="rush4">burst rush flurry</button><button data-s="burst">BURST</button>
+<h3>Walls / floor</h3>
+<button data-s="wall">wall bump</button><button data-s="land">landing</button><button data-s="wallBreak">wall smash</button><button data-s="scrape">scrape</button>
+<h3>Moves</h3>
+<button data-s="launch">launch</button><button data-s="dash">dash</button><button data-s="grind">grind grain</button><button data-s="critical">critical</button><button data-s="combo">combo x3</button>
+<h3>Loops</h3>
+<button data-s="lock">clash-lock grind (3 s)</button>
+<button data-s="whir">spin whir on/off</button>
+spin <input id="spin" type="range" min="0" max="72" value="72"> speed <input id="speed" type="range" min="0" max="50" value="10">
+<script type="module">
+import { Audio } from './src/audio.js';
+const A = new Audio();
+const P = { x: 0, y: 0.5, z: -4 };
+let whirOn = false;
+const S = {
+  clash8: () => A.clash(P, 8), clash25: () => A.clash(P, 25), clash60: () => A.clash(P, 60),
+  rush4: () => { for (let i = 0; i < 4; i++) setTimeout(() => A.clash(P, 22 + i * 6), i * 70); setTimeout(() => A.burst(P), 300); },
+  burst: () => A.burst(P), wall: () => A.wall(P, 12), land: () => A.wall(P, 10), wallBreak: () => A.wallBreak(P, 1), scrape: () => A.scrape(P),
+  launch: () => A.launch(), dash: () => A.dash(P), grind: () => A.grind(P, 1), critical: () => A.critical(), combo: () => A.combo(3),
+  lock: () => { const id = setInterval(() => A.lockGrind(P, 0.9 + Math.random() * 0.1), 16); setTimeout(() => { clearInterval(id); A.lockGrindStop(); A.clash(P, 70); }, 3000); },
+  whir: () => { whirOn = !whirOn; if (!whirOn) A.stopWhirs(); },
+};
+setInterval(() => { if (whirOn) { const sp = +speed.value; A.whir(1, P, +spin.value, 3, sp); A.rush(sp); } }, 16);
+document.body.addEventListener('click', (e) => { A.unlock(); A.setListener({ position: { x: 0, y: 1, z: 0 }, matrixWorld: { elements: [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1] } }); const s = e.target.dataset?.s; if (s) S[s](); });
+</script>
+</body></html>

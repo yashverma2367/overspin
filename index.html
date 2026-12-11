@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OVERSPIN</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+
+    <div id="hud" class="hidden">
+      <div id="cards"></div>
+      <div id="score"></div>
+      <div id="keys">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span>
+        <span><kbd>Space</kbd> dash</span>
+        <span><kbd>F</kbd> lock-on</span>
+        <span><kbd>Tab</kbd> switch target</span>
+        <span><kbd>Q</kbd><kbd>E</kbd> shoulder</span>
+        <span><kbd>M</kbd> music</span>
+        <span><kbd>R</kbd> restart</span>
+        <span><kbd>Esc</kbd> menu</span>
+      </div>
+    </div>
+
+    <div id="charge" class="hidden"></div>
+
+    <div id="banner" class="hidden"><div id="bannerTitle"></div><div id="bannerSub"></div></div>
+    <div id="call" class="hidden"><div class="band"><div id="callTitle"></div></div><div id="callSub"></div></div>
+    <div id="result" class="hidden"></div>
+    <div id="flash"></div>
+    <div id="tint"></div>
+    <div id="popups"></div>
+    <div id="combo" class="hidden"></div>
+    <div id="lockui" class="hidden">
+      <div class="lk-title">Clash lock <span id="lkLap"></span></div>
+      <svg id="lkDial" viewBox="-60 -60 120 120">
+        <defs>
+          <!-- 36 gear teeth: everything on the ring is drawn through this mask -->
+          <mask id="lkTeethMask" maskUnits="userSpaceOnUse" x="-60" y="-60" width="120" height="120">
+            <circle r="46" fill="none" stroke="#fff" stroke-width="16" stroke-dasharray="5.03 3" />
+          </mask>
+        </defs>
+        <circle r="38" class="lk-body" />
+        <g mask="url(#lkTeethMask)">
+          <circle r="46" class="lk-track" />
+          <circle r="46" id="lkZone" class="lk-zone" transform="rotate(-90)" />
+          <circle r="46" id="lkPerf" class="lk-perf" transform="rotate(-90)" />
+        </g>
+        <g id="lkNeedle"><polygon points="0,-55 4.5,-30 0,-24 -4.5,-30" /></g>
+        <circle r="9" class="lk-hub" />
+      </svg>
+      <div id="lkResult"></div>
+      <div class="lk-bar"><div id="lkFill"></div><div id="lkKnob"></div></div>
+      <div class="lk-names"><span>You</span><span id="lkThem">Them</span></div>
+      <div class="lk-hint">Press <kbd>Space</kbd> when the needle is on the gold teeth. The white ones are perfect.</div>
+    </div>
+
+    <div id="menu">
+      <header class="brand">
+        <h1>OVER<br />SPIN</h1>
+        <p>Pick a top, fire it into the bowl, break everything.</p>
+      </header>
+      <div class="setup">
+        <h2>Choose your top</h2>
+        <div id="topPick" class="tops"></div>
+        <div class="row">
+          <div class="field"><span>Spin</span><div class="seg" data-for="pSpin"></div></div>
+          <div class="field offline-only"><span>Mode</span><div class="seg" data-for="mode"></div></div>
+          <div class="field offline-only"><span>Bots</span><div class="seg" data-for="skill"></div></div>
+          <div class="field"><span>Music</span><div class="seg" data-for="music"></div></div>
+        </div>
+        <p class="rules offline-only">A burst finish scores 2 points, a spin finish 1. Hits against a top's spin twist its lock open; hits that ride with the spin barely move it. Get underneath, between the tip and the layer, for a critical: three times the twist.</p>
+        <div class="go-row offline-only"><button id="go">Fight</button><button id="goOnline">Play online</button></div>
+        <section id="online" aria-label="Online play">
+          <div id="olBrowse">
+            <label class="field ol-name"><span>Your name</span><input id="olName" maxlength="12" placeholder="BLADER" autocomplete="off" spellcheck="false" /></label>
+            <h3>Open rooms</h3>
+            <div id="olList" class="ol-list" aria-live="polite"></div>
+            <div class="ol-actions">
+              <button id="olHostPub" class="ol-btn main">Host a public room</button>
+              <button id="olHostPriv" class="ol-btn">Host a private room</button>
+            </div>
+            <div class="ol-join">
+              <label class="field"><span>Have a code?</span><input id="olCode" maxlength="5" placeholder="K7QF2" autocomplete="off" spellcheck="false" /></label>
+              <button id="olJoin" class="ol-btn">Join</button>
+            </div>
+            <button id="olBack" class="ol-link">Back to offline play</button>
+          </div>
+          <div id="olStatus" class="hidden" aria-live="polite"></div>
+          <div id="olLobby" class="hidden">
+            <div class="ol-code"><span>Room code</span><b id="olCodeShow"></b><small id="olWho"></small></div>
+            <div class="ol-sub"><span id="olCount"></span><div class="field"><span>First to (points)</span><div class="seg" id="olTarget"></div></div></div>
+            <ul id="olPlayers" class="ol-players"></ul>
+            <div class="ol-actions">
+              <button id="olStart" class="ol-btn main">Start match</button>
+              <button id="olReady" class="ol-btn main">Ready</button>
+              <button id="olLeave" class="ol-btn">Leave room</button>
+            </div>
+          </div>
+        </section>
+        <p class="credits">
+          Sword hit sounds: “Tanjiro or HF inspired sword hits and bright ringouts” by
+          <a href="https://freesound.org/people/Artninja/sounds/880905/" target="_blank" rel="noopener">Artninja</a>,
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, layered and processed.
+          Music: “Throttle” by WelvynZPorterSamples and “Glitch Rock Loop” by BaDoink (CC0). Other sounds: CC0 from freesound.org.
+        </p>
+      </div>
+      <!-- the real settings the game reads; the buttons above drive them -->
+      <div class="sr">
+        <select id="pBey"></select>
+        <select id="pSpin"><option value="1">Right</option><option value="-1">Left</option></select>
+        <select id="mode"><option value="duel">Duel, first to 4</option><option value="ffa">Free-for-all, 1 vs 3</option></select>
+        <select id="skill"><option value="0.5">Rookie</option><option value="0.8" selected>Blader</option><option value="1">Champion</option></select>
+        <select id="music"><option value="on">On</option><option value="off">Off</option></select>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

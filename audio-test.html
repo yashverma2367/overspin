@@ -1,0 +1,78 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>OVERSPIN audio test</title>
+<style>
+body{background:#0b0e14;color:#dfe7f5;font:14px system-ui;padding:24px;max-width:900px}
+h2{margin:0 0 4px}p{color:#8a97ad;margin:0 0 16px}
+.row{display:flex;align-items:center;gap:6px;margin:6px 0;padding:8px 10px;background:#121826;border-radius:8px}
+.row b{width:120px;color:#7fe9ff}
+button{padding:8px 12px;background:#1b2333;color:#fff;border:1px solid #33415c;border-radius:6px;cursor:pointer}
+button:hover{background:#2a3650}button.game{background:#3a2a10;border-color:#8a6420}
+#log{margin-top:16px;font:12px ui-monospace,monospace;color:#9fb0c8;white-space:pre;background:#0f1420;padding:10px;border-radius:8px;min-height:140px}
+label{color:#8a97ad;margin-left:12px}
+</style></head>
+<body>
+<h2>OVERSPIN — audio test</h2>
+<p>Baked layered SFX from <code>public/sfx</code>. A–D = the 4 variants. <b>game</b> = how the game plays it (random variant, no repeats, ±75 cents, ±1.5 dB). Give feedback like "hit_heavy B: shorter tail, less hiss".</p>
+<div id="rows"></div>
+<label>master <input id="vol" type="range" min="0" max="1" step="0.01" value="0.9"></label>
+<div id="log"></div>
+<script type="module">
+const EVENTS = ['hit_light', 'hit_medium', 'hit_heavy', 'burst', 'burst_debris'];
+const V = ['A', 'B', 'C', 'D'];
+const ctx = new AudioContext();
+const master = ctx.createGain();
+master.connect(ctx.destination);
+const ext = new Audio().canPlayType('audio/ogg; codecs="opus"') ? 'ogg' : 'm4a';
+const buffers = {};
+const last = {};
+const log = [];
+const say = (s) => { log.unshift(s); document.getElementById('log').textContent = log.slice(0, 10).join('\n'); };
+async function load(name) {
+  if (!buffers[name]) buffers[name] = ctx.decodeAudioData(await (await fetch(`/sfx/${name}.${ext}`)).arrayBuffer());
+  return buffers[name];
+}
+async function play(event, v, { detune = 0, gainDb = 0, at = 0 } = {}) {
+  const buf = await load(`${event}_${v}`);
+  const s = ctx.createBufferSource();
+  s.buffer = buf;
+  s.detune.value = detune;
+  const g = ctx.createGain();
+  g.gain.value = 10 ** (gainDb / 20);
+  s.connect(g).connect(master);
+  s.start(ctx.currentTime + at);
+  s.onended = () => g.disconnect();
+  say(`${event.padEnd(13)} ${v}  detune ${detune.toFixed(0).padStart(4)}c  gain ${gainDb.toFixed(1).padStart(5)} dB  ${at ? `+${(at * 1000).toFixed(0)} ms` : ''}`);
+}
+function pick(event) {
+  let v;
+  do v = V[Math.floor(Math.random() * 4)]; while (v === last[event]);
+  return (last[event] = v);
+}
+async function game(event) {
+  const r = (a, b) => a + Math.random() * (b - a);
+  await play(event, pick(event), { detune: r(-75, 75), gainDb: r(-1.5, 1.5) });
+  if (event === 'burst') {
+    // 3-5 debris ticks 30-120 ms apart, scheduled on the audio clock
+    let t = r(0.03, 0.12);
+    for (let i = 0, n = 3 + Math.floor(Math.random() * 3); i < n; i++, t += r(0.03, 0.12)) {
+      play('burst_debris', pick('burst_debris'), { detune: r(-100, 100), gainDb: r(-3, 0), at: t });
+    }
+  }
+}
+const rows = document.getElementById('rows');
+for (const e of EVENTS) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `<b>${e}</b>` + V.map((v) => `<button data-e="${e}" data-v="${v}">${v}</button>`).join('') + `<button class="game" data-e="${e}">game</button>`;
+  rows.appendChild(row);
+}
+document.getElementById('vol').oninput = (ev) => (master.gain.value = +ev.target.value);
+master.gain.value = 0.9;
+document.body.addEventListener('click', (ev) => {
+  ctx.resume();
+  const b = ev.target.closest('button');
+  if (!b) return;
+  b.dataset.v ? play(b.dataset.e, b.dataset.v) : game(b.dataset.e);
+});
+</script>
+</body></html>

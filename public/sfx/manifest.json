@@ -1,0 +1,297 @@
+{
+ "_note": "event -> baked variants in /sfx (.ogg or .m4a picked at runtime). gain_db is applied on top of the baked level. pitch_range in cents (random per play). Loops: bus 'spin' is ducked by heavy hits.",
+ "hit_light": {
+  "files": [
+   "hit_light_A",
+   "hit_light_B",
+   "hit_light_C",
+   "hit_light_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 60,
+  "max_voices": 6,
+  "cooldown_ms": 30,
+  "bus": "battle",
+  "positional": true
+ },
+ "hit_medium": {
+  "files": [
+   "hit_medium_A",
+   "hit_medium_B",
+   "hit_medium_C",
+   "hit_medium_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 60,
+  "max_voices": 6,
+  "cooldown_ms": 30,
+  "bus": "battle",
+  "positional": true
+ },
+ "hit_heavy": {
+  "files": [
+   "hit_heavy_A",
+   "hit_heavy_B",
+   "hit_heavy_C",
+   "hit_heavy_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 50,
+  "max_voices": 6,
+  "cooldown_ms": 40,
+  "bus": "battle",
+  "positional": true
+ },
+ "burst": {
+  "files": [
+   "burst_A",
+   "burst_B",
+   "burst_C",
+   "burst_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 40,
+  "max_voices": 2,
+  "cooldown_ms": 80,
+  "bus": "battle",
+  "positional": true
+ },
+ "burst_debris": {
+  "files": [
+   "burst_debris_A",
+   "burst_debris_B",
+   "burst_debris_C",
+   "burst_debris_D"
+  ],
+  "gain_db": -2,
+  "pitch_range": 100,
+  "max_voices": 8,
+  "cooldown_ms": 0,
+  "bus": "battle",
+  "positional": true
+ },
+ "spin_loop": {
+  "files": [
+   "spin_loop_A",
+   "spin_loop_B"
+  ],
+  "gain_db": -2,
+  "loop": true,
+  "bus": "spin",
+  "positional": true
+ },
+ "tip_grind": {
+  "files": [
+   "tip_grind_A",
+   "tip_grind_B"
+  ],
+  "gain_db": -2,
+  "loop": true,
+  "bus": "spin",
+  "positional": true
+ },
+ "lock_grind": {
+  "files": [
+   "lock_grind_A",
+   "lock_grind_B"
+  ],
+  "gain_db": -3,
+  "loop": true,
+  "bus": "battle",
+  "positional": true
+ },
+ "wall_hit": {
+  "files": [
+   "wall_hit_A",
+   "wall_hit_B",
+   "wall_hit_C",
+   "wall_hit_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 60,
+  "max_voices": 4,
+  "cooldown_ms": 60,
+  "bus": "battle",
+  "positional": true
+ },
+ "wall_break": {
+  "files": [
+   "wall_break_A",
+   "wall_break_B",
+   "wall_break_C",
+   "wall_break_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 40,
+  "max_voices": 2,
+  "cooldown_ms": 100,
+  "bus": "battle",
+  "positional": true
+ },
+ "land": {
+  "files": [
+   "land_A",
+   "land_B",
+   "land_C",
+   "land_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 60,
+  "max_voices": 3,
+  "cooldown_ms": 80,
+  "bus": "battle",
+  "positional": true
+ },
+ "dash": {
+  "files": [
+   "dash_A",
+   "dash_B",
+   "dash_C",
+   "dash_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 50,
+  "max_voices": 3,
+  "cooldown_ms": 80,
+  "bus": "battle",
+  "positional": true
+ },
+ "launch": {
+  "files": [
+   "launch_A",
+   "launch_B",
+   "launch_C",
+   "launch_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 30,
+  "max_voices": 1,
+  "cooldown_ms": 300,
+  "bus": "battle",
+  "positional": false
+ },
+ "rub": {
+  "files": [
+   "rub_A",
+   "rub_B",
+   "rub_C",
+   "rub_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 100,
+  "max_voices": 3,
+  "cooldown_ms": 60,
+  "bus": "battle",
+  "positional": true
+ },
+ "scrape": {
+  "files": [
+   "scrape_A",
+   "scrape_B",
+   "scrape_C",
+   "scrape_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 100,
+  "max_voices": 3,
+  "cooldown_ms": 70,
+  "bus": "battle",
+  "positional": true
+ },
+ "critical": {
+  "files": [
+   "critical_A",
+   "critical_B"
+  ],
+  "gain_db": 0,
+  "pitch_range": 30,
+  "max_voices": 1,
+  "cooldown_ms": 150,
+  "bus": "ui",
+  "positional": false
+ },
+ "combo": {
+  "files": [
+   "combo_A",
+   "combo_B"
+  ],
+  "gain_db": 0,
+  "pitch_range": 0,
+  "max_voices": 2,
+  "cooldown_ms": 0,
+  "bus": "ui",
+  "positional": false
+ },
+ "rush_loop": {
+  "files": [
+   "rush_loop_A",
+   "rush_loop_B"
+  ],
+  "gain_db": 0,
+  "loop": true,
+  "bus": "spin",
+  "positional": false
+ },
+ "ratchet": {
+  "files": [
+   "ratchet_A",
+   "ratchet_B",
+   "ratchet_C",
+   "ratchet_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 40,
+  "max_voices": 3,
+  "cooldown_ms": 0,
+  "bus": "ui",
+  "positional": false
+ },
+ "slip": {
+  "files": [
+   "slip_A",
+   "slip_B",
+   "slip_C",
+   "slip_D"
+  ],
+  "gain_db": 0,
+  "pitch_range": 40,
+  "max_voices": 2,
+  "cooldown_ms": 0,
+  "bus": "ui",
+  "positional": false
+ },
+ "beat": {
+  "files": [
+   "beat_A"
+  ],
+  "gain_db": 0,
+  "pitch_range": 0,
+  "max_voices": 2,
+  "cooldown_ms": 0,
+  "bus": "ui",
+  "positional": false
+ },
+ "count": {
+  "files": [
+   "count_A"
+  ],
+  "gain_db": 0,
+  "pitch_range": 0,
+  "max_voices": 2,
+  "cooldown_ms": 0,
+  "bus": "ui",
+  "positional": false
+ },
+ "go": {
+  "files": [
+   "go_A",
+   "go_B"
+  ],
+  "gain_db": 0,
+  "pitch_range": 0,
+  "max_voices": 1,
+  "cooldown_ms": 200,
+  "bus": "ui",
+  "positional": false
+ }
+}

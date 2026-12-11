@@ -1,0 +1,286 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>OVERSPIN — all sounds</title>
+<style>
+body{background:#0b0e14;color:#dfe7f5;font:14px system-ui;margin:0;padding:24px 28px 120px;max-width:1100px}
+h1{margin:0 0 4px;font-size:22px}h2{margin:28px 0 6px;color:#7fe9ff;font-size:16px;letter-spacing:1px;text-transform:uppercase}
+p.note{color:#8a97ad;margin:0 0 12px;max-width:820px;line-height:1.5}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:5px 0;padding:8px 10px;background:#121826;border-radius:8px}
+.row b{width:150px;color:#ffd23f;font-weight:600}
+.row small{color:#7d8aa3;margin-left:8px}
+button{padding:7px 11px;background:#1b2333;color:#fff;border:1px solid #33415c;border-radius:6px;cursor:pointer;font:inherit}
+button:hover{background:#2a3650}button.game{background:#3a2a10;border-color:#8a6420}button.playing{outline:2px solid #7fe9ff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:6px}
+.src{display:flex;align-items:center;gap:8px;padding:6px 8px;background:#121826;border-radius:6px;font-size:12.5px}
+.src span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{font-size:10.5px;padding:1px 6px;border-radius:4px;background:#1f3a2a;color:#8fe0a8}.tag.by{background:#3a2a1f;color:#f0b37a}
+#bar{position:fixed;left:0;right:0;bottom:0;background:#0f1420ee;border-top:1px solid #222b3d;padding:10px 28px;display:flex;gap:16px;align-items:center;font:12px ui-monospace,monospace;color:#9fb0c8}
+#bar input{width:160px}#now{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style></head>
+<body>
+<h1>OVERSPIN — all sounds</h1>
+<p class="note">Everything in one place. Click anything to play it (first click turns audio on). <b>Space</b> stops all sound.</p>
+
+<h2>1 · Game sounds (what the game plays)</h2>
+<p class="note">Built from several sources each. A–D are the 4 variants. <b>game</b> plays it like the game will: random variant, never the same twice in a row, slightly different pitch and loudness each time. Burst also adds 3–5 flying-debris clinks.</p>
+<div id="baked"></div>
+
+<h2>1b · Loops: spinning, grinding, wind (what the game plays)</h2>
+<p class="note">Seamless loops. Press a variant to start/stop it. <b>RPM</b> = how fast the top spins (the spin loop's pitch and brightness follow it, like in the game; drag it down to hear a top die). <b>Ground speed</b> = how fast it moves across the floor (tip grind gets louder).</p>
+<div id="loops"></div>
+<div class="row"><b>controls</b>
+  <label>RPM <input id="rpm" type="range" min="0" max="1" step="0.01" value="0.9"></label> <span id="rpmv">0.90</span>
+  <label style="margin-left:18px">ground speed <input id="gspeed" type="range" min="0" max="50" step="1" value="25"></label> <span id="gsv">25</span>
+</div>
+
+<h2>1c · Battle music (alternates in the game, M mutes)</h2>
+<div id="music"></div>
+
+<h2>2 · Old synthesized sounds (retired: only used for a second while the files load)</h2>
+<p class="note">The current in-game sound engine (<code>src/audio.js</code>), generated live in code. Compare these with section 1.</p>
+<div id="synth"></div>
+
+<h2>3 · Raw source library</h2>
+<p class="note">The untouched downloads the layered sounds are built from. <span class="tag">CC0</span> = public domain · <span class="tag by">CC BY</span> = credited in the game menu.</p>
+<div id="raw" class="grid"></div>
+
+<div id="bar"><span id="now">nothing playing</span>
+  <label>volume <input id="vol" type="range" min="0" max="1" step="0.01" value="0.85"></label>
+  <button id="stop">stop all (Space)</button></div>
+
+<script type="module">
+import { Audio as SynthAudio } from './src/audio.js';
+
+// files straight from the project folders (always the latest build)
+const masters = import.meta.glob('/sfx_src/masters/*.wav', { query: '?url', import: 'default', eager: true });
+const raws = import.meta.glob('/sfx_src/raw/*.ogg', { query: '?url', import: 'default', eager: true });
+const splits = import.meta.glob('/sfx_src/split/*.wav', { query: '?url', import: 'default', eager: true });
+
+const ctx = new AudioContext();
+const out = ctx.createGain();
+out.gain.value = 0.85;
+out.connect(ctx.destination);
+const live = new Set();
+const now = (s) => (document.getElementById('now').textContent = s);
+const buffers = new Map();
+async function buf(url) {
+  if (!buffers.has(url)) buffers.set(url, fetch(url).then((r) => r.arrayBuffer()).then((a) => ctx.decodeAudioData(a)));
+  return buffers.get(url);
+}
+async function playUrl(url, label, { detune = 0, gainDb = 0, at = 0 } = {}) {
+  const s = ctx.createBufferSource();
+  s.buffer = await buf(url);
+  s.detune.value = detune;
+  const g = ctx.createGain();
+  g.gain.value = 10 ** (gainDb / 20);
+  s.connect(g).connect(out);
+  s.start(ctx.currentTime + at);
+  live.add(s);
+  s.onended = () => { live.delete(s); g.disconnect(); };
+  now(`${label}  ${s.buffer.duration.toFixed(2)} s${detune ? `  ${detune > 0 ? '+' : ''}${detune.toFixed(0)} cents` : ''}`);
+}
+function stopAll() {
+  for (const s of live) try { s.stop(); } catch {}
+  live.clear();
+  for (const k of Object.keys(loopsRun)) delete loopsRun[k];
+  document.querySelectorAll('button.playing').forEach((b) => b.classList.remove('playing'));
+  synth.stopWhirs();
+  if (synthTimer) { clearInterval(synthTimer); synthTimer = null; }
+  now('stopped');
+}
+
+// ---- 1. baked layered sounds
+const events = {};
+for (const [path, url] of Object.entries(masters)) {
+  const m = path.match(/\/([a-z_]+)_([A-D])\.wav$/);
+  if (m) (events[m[1]] ||= {})[m[2]] = url;
+}
+const order = ['hit_light', 'hit_medium', 'hit_heavy', 'burst', 'burst_debris', 'launch', 'dash', 'land', 'wall_hit', 'wall_break', 'rub', 'scrape', 'critical', 'combo'];
+const desc = { hit_light: 'small tap', hit_medium: 'normal clash', hit_heavy: 'big clash', burst: 'a top bursts apart', burst_debris: 'single flying part', launch: 'rip the launcher', dash: 'speed dash', land: 'lands after a jump', wall_hit: 'bumps a wall', wall_break: 'smashes through a wall', rub: 'tops brushing past each other', scrape: 'scraping along a wall', critical: 'CRITICAL! accent', combo: 'combo counter tick' };
+const lastVar = {};
+const r = (a, b) => a + Math.random() * (b - a);
+function pickVar(e) {
+  const vs = Object.keys(events[e]);
+  let v;
+  do v = vs[Math.floor(Math.random() * vs.length)]; while (vs.length > 1 && v === lastVar[e]);
+  return (lastVar[e] = v);
+}
+function gamePlay(e) {
+  const v = pickVar(e);
+  playUrl(events[e][v], `${e} ${v} (game)`, { detune: r(-75, 75), gainDb: r(-1.5, 1.5) });
+  if (e === 'burst' && events.burst_debris) {
+    let t = r(0.03, 0.12);
+    for (let i = 0, n = 3 + Math.floor(Math.random() * 3); i < n; i++, t += r(0.03, 0.12)) {
+      const d = pickVar('burst_debris');
+      playUrl(events.burst_debris[d], `burst + debris`, { detune: r(-100, 100), gainDb: r(-3, 0), at: t });
+    }
+  }
+}
+const baked = document.getElementById('baked');
+const LOOPS = ['spin_loop', 'tip_grind', 'lock_grind', 'rush_loop'];
+for (const e of [...order, ...Object.keys(events).filter((k) => !order.includes(k) && !LOOPS.includes(k))]) {
+  if (!events[e]) continue;
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `<b>${e}</b>`;
+  for (const v of Object.keys(events[e]).sort()) {
+    const b = document.createElement('button');
+    b.textContent = v;
+    b.onclick = () => playUrl(events[e][v], `${e} ${v}`);
+    row.appendChild(b);
+  }
+  const g = document.createElement('button');
+  g.className = 'game';
+  g.textContent = 'game';
+  g.onclick = () => gamePlay(e);
+  row.appendChild(g);
+  row.insertAdjacentHTML('beforeend', `<small>${desc[e] || ''}</small>`);
+  baked.appendChild(row);
+}
+
+// ---- 1b. loops with live controls (same mapping the game will use)
+const loopDefs = [['spin_loop', 'top spinning (vortex base + metal whine + shimmer)'], ['tip_grind', 'tip scraping the floor (A sharp tip, B flat tip)'], ['lock_grind', 'clash-lock metal grinding'], ['rush_loop', 'wind rush when you go fast']];
+const loopsRun = {};
+const lp = ctx.createBiquadFilter();
+function rpmParams() {
+  const n = +document.getElementById('rpm').value;
+  return { rate: Math.min(1.6, Math.max(0.6, 0.6 + n * 1.0)), cutoff: 800 * 2 ** (n * 4) };
+}
+function applyLoopParams() {
+  const t = ctx.currentTime;
+  const { rate, cutoff } = rpmParams();
+  const sp = +document.getElementById('gspeed').value;
+  for (const [key, L] of Object.entries(loopsRun)) {
+    if (key.startsWith('spin_loop')) {
+      L.src.playbackRate.setTargetAtTime(rate, t, 0.05);
+      L.filter.frequency.setTargetAtTime(cutoff, t, 0.05);
+    } else if (key.startsWith('tip_grind')) {
+      L.gain.gain.setTargetAtTime(Math.min(1, sp / 35) ** 1.5 * 1.4, t, 0.05);
+      L.src.playbackRate.setTargetAtTime(0.85 + Math.min(1, sp / 40) * 0.3, t, 0.05);
+    }
+  }
+  document.getElementById('rpmv').textContent = (+document.getElementById('rpm').value).toFixed(2) + `  (rate ${rate.toFixed(2)}, lowpass ${Math.round(cutoff)} Hz)`;
+  document.getElementById('gsv').textContent = sp;
+}
+async function toggleLoop(name, v, btn) {
+  const key = `${name}_${v}`;
+  if (loopsRun[key]) {
+    const L = loopsRun[key];
+    L.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
+    L.src.stop(ctx.currentTime + 0.3);
+    delete loopsRun[key];
+    btn.classList.remove('playing');
+    return;
+  }
+  const s = ctx.createBufferSource();
+  s.buffer = await buf(events[name][v]);
+  s.loop = true;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 20000;
+  const g = ctx.createGain();
+  s.connect(filter).connect(g).connect(out);
+  s.start();
+  loopsRun[key] = { src: s, gain: g, filter };
+  live.add(s);
+  btn.classList.add('playing');
+  applyLoopParams();
+  now(`${name} ${v} looping (press again to stop)`);
+}
+const loopsEl = document.getElementById('loops');
+for (const [name, d] of loopDefs) {
+  if (!events[name]) continue;
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `<b>${name}</b>`;
+  for (const v of Object.keys(events[name]).sort()) {
+    const b = document.createElement('button');
+    b.textContent = v + ' ⟳';
+    b.onclick = () => toggleLoop(name, v, b);
+    row.appendChild(b);
+  }
+  row.insertAdjacentHTML('beforeend', `<small>${d}</small>`);
+  loopsEl.appendChild(row);
+}
+document.getElementById('rpm').oninput = applyLoopParams;
+document.getElementById('gspeed').oninput = applyLoopParams;
+applyLoopParams();
+
+// ---- 1c. music
+const musicEl = document.getElementById('music');
+for (const [path, url] of Object.entries(masters).filter(([p]) => /\/music_/.test(p))) {
+  const name = path.split('/').pop().replace('.wav', '').replace('music_', '');
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `<b>${name}</b>`;
+  const b = document.createElement('button');
+  b.textContent = 'play / stop ⟳';
+  let src = null;
+  b.onclick = async () => {
+    if (src) { src.stop(); src = null; b.classList.remove('playing'); return; }
+    src = ctx.createBufferSource();
+    src.buffer = await buf(url);
+    src.connect(out);
+    src.start();
+    live.add(src);
+    b.classList.add('playing');
+    now(`music: ${name} (${src.buffer.duration.toFixed(0)} s)`);
+  };
+  row.appendChild(b);
+  row.insertAdjacentHTML('beforeend', '<small>in game it plays quieter, under the battle sounds</small>');
+  musicEl.appendChild(row);
+}
+
+// ---- 2. current synthesized engine
+const synth = new SynthAudio();
+const P = { x: 0, y: 0.5, z: -4 };
+let synthTimer = null;
+const S = [
+  ['Clashes', [['weak clash', () => synth.clash(P, 8)], ['medium clash', () => synth.clash(P, 25)], ['BIG clash', () => synth.clash(P, 60)],
+    ['rush flurry + burst', () => { for (let i = 0; i < 4; i++) setTimeout(() => synth.clash(P, 22 + i * 6), i * 70); setTimeout(() => synth.burst(P), 300); }],
+    ['grind grain', () => synth.grind(P, 1)], ['critical', () => synth.critical()], ['combo x3', () => synth.combo(3)]]],
+  ['Finishes', [['BURST', () => synth.burst(P)]]],
+  ['Walls / floor', [['wall bump', () => synth.wall(P, 12)], ['landing', () => synth.wall(P, 8)], ['wall smash', () => synth.wallBreak(P, 1)], ['scrape', () => synth.scrape(P)]]],
+  ['Moves', [['launch', () => synth.launch()], ['dash', () => synth.dash(P)]]],
+  ['Loops', [['clash-lock grind 3 s', () => { const id = setInterval(() => synth.lockGrind(P, 0.95), 16); setTimeout(() => { clearInterval(id); synth.lockGrindStop(); synth.clash(P, 70); }, 3000); }],
+    ['spin whir: full spin', () => loopWhir(72, 8)], ['spin whir: fast + speed rush', () => loopWhir(72, 40)], ['spin whir: dying top', () => loopWhir(14, 3)]]],
+];
+function loopWhir(spin, speed) {
+  if (synthTimer) clearInterval(synthTimer);
+  synth.stopWhirs();
+  synthTimer = setInterval(() => { synth.whir(1, P, spin, 3, speed); synth.rush(speed); }, 16);
+  now(`spin whir: spin ${spin}, speed ${speed} (press Space to stop)`);
+}
+const sy = document.getElementById('synth');
+for (const [group, items] of S) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `<b>${group}</b>`;
+  for (const [name, fn] of items) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.onclick = () => { synth.unlock(); synth.master.gain.value = out.gain.value; synth.setListener({ position: { x: 0, y: 1, z: 0 }, matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } }); fn(); if (!name.startsWith('spin')) now(`synth: ${name}`); };
+    row.appendChild(b);
+  }
+  sy.appendChild(row);
+}
+
+// ---- 3. raw sources
+const rawList = document.getElementById('raw');
+const entries = [...Object.entries(raws), ...Object.entries(splits)].sort(([a], [b]) => a.localeCompare(b));
+for (const [path, url] of entries) {
+  const file = path.split('/').pop();
+  const by = file.startsWith('880905') || file.startsWith('artninja');
+  const name = file.replace(/\.(ogg|wav)$/, '').replace(/^(\d+)_/, '#$1 ').replace(/_/g, ' ');
+  const d = document.createElement('div');
+  d.className = 'src';
+  d.innerHTML = `<button>▶</button><span title="${file}">${path.includes('/split/') ? '✂ ' : ''}${name}</span><i class="tag${by ? ' by' : ''}">${by ? 'CC BY' : 'CC0'}</i>`;
+  d.querySelector('button').onclick = () => playUrl(url, name);
+  rawList.appendChild(d);
+}
+
+document.getElementById('vol').oninput = (e) => { out.gain.value = +e.target.value; if (synth.master) synth.master.gain.value = +e.target.value; };
+document.getElementById('stop').onclick = stopAll;
+document.addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); stopAll(); } });
+document.addEventListener('pointerdown', () => ctx.resume(), { once: true });
+</script>
+</body></html>
